@@ -551,6 +551,39 @@ export const widgetStyle = css`
     flex: 0 0 auto;
   }
 
+  /* ---- report progress ---- */
+  .wh-report {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sys-spacing-2);
+    padding: var(--sys-spacing-2) var(--sys-spacing-3);
+    border-bottom: 1px solid var(--sys-color-divider-tertiary);
+  }
+  .wh-report-bar {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--sys-color-divider-tertiary);
+  }
+  .wh-report-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--sys-color-primary-main);
+    transition: width 0.3s ease;
+    animation: wh-report-pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes wh-report-pulse {
+    50% { opacity: 0.5; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wh-report-bar > span {
+      transition: none;
+      animation: none;
+    }
+  }
+
   /* ---- results ---- */
   .wh-results {
     flex: 1 1 auto;

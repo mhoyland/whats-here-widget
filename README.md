@@ -145,7 +145,10 @@ Hover a layer heading (they are always shown on touch screens) for the actions b
 
 ## Report
 
-The report button (toolbar, next to Copy summary) opens a printable page in a new tab:
+The report button (toolbar, next to Copy summary) makes a printable page and opens it in a new tab.
+While it is being made the widget shows the current step and a progress bar. Stay on the map's tab until it
+finishes, because browsers stop drawing the map in a hidden tab. Browsers also only allow a new tab for a few seconds after a
+click, so when a report takes longer, *Report ready* appears with an **Open** button. The page has:
 
 - Header: the area name (or the coordinates of a point search), the area layer, buffer and rule, then the
   profile, date and time, and the signed-in user.
@@ -154,6 +157,18 @@ The report button (toolbar, next to Copy summary) opens a printable page in a ne
 - The area polygon's attributes as *Heading: value* pairs in two columns (one block per polygon when merged).
 - Counts, then a table for each layer with features, using the profile fields (or popup fields). Layers with no
   features or errors are listed by name.
+
+The bar at the top of the page sets how layers are shown:
+
+- **View**: *Automatic* (tables, but cards for layers with more than 14 fields), *Table* or *Cards*. A card is one
+  feature as *Heading: value* pairs; empty values are left out.
+- **Card columns**: 2, 3 or 4 pairs side by side.
+- Each layer also has its own *Table* / *Cards* switch, which changes only that layer. Choosing a view in the bar
+  sets every layer again.
+
+The view and card columns are remembered on the user's device; a layer's own switch is not. The page prints as it is
+shown. A table with more than 7 fields widens the page and prints on landscape pages, in browsers that can mix page
+directions. The starting view and columns are set with **Report starts as** and **Report card columns** under Behaviour.
 
 The small heading at the top ("What's Here report" by default) can be set to a company or app name with
 **Report heading** under Behaviour; it is also the browser tab's title.

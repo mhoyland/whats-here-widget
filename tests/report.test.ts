@@ -10,7 +10,14 @@ const strings: ReportData['strings'] = {
   layersWithErrors: 'layers with errors',
   noFeaturesIn: 'No features in:',
   errorsIn: 'Could not search:',
-  limitNote: (shown, total) => `Showing ${shown} of ${total}.`
+  limitNote: (shown, total) => `Showing ${shown} of ${total}.`,
+  view: 'View',
+  viewAuto: 'Automatic',
+  viewTable: 'Table',
+  viewCards: 'Cards',
+  cardColumns: 'Card columns',
+  viewFor: layer => `View for ${layer}`,
+  tooWide: count => `${count} fields may not fit.`
 }
 
 const base = (patch: Partial<ReportData> = {}): ReportData => ({
@@ -57,6 +64,62 @@ describe('whats-here report', () => {
     expect(html).toContain('&lt;script&gt;x&lt;/script&gt;')
     expect(html).not.toContain('<script>x')
     expect(html).toContain('--accent: #5b129f;')
+  })
+
+  describe('table and card views', () => {
+    const layer = (count: number) => ({
+      key: 'l',
+      title: 'Layer',
+      features: [{ id: '1', description: 'First', attributes: Array.from({ length: count }, (_, i) => ({ label: `FIELD_${i}`, value: i === 0 ? 'First' : `${i},000.5` })), graphic: null as any }]
+    })
+    const open = (patch: Partial<ReportData>) => {
+      document.documentElement.innerHTML = ''
+      const doc = new DOMParser().parseFromString(buildReportHtml(base(patch)), 'text/html')
+      document.body.innerHTML = doc.body.innerHTML
+      Array.from(doc.body.attributes).forEach(attr => { document.body.setAttribute(attr.name, attr.value) })
+      // Run the page's own script, as the browser would.
+      // eslint-disable-next-line no-new-func, @typescript-eslint/no-implied-eval
+      new Function(doc.querySelector('script').textContent)()
+    }
+    const shown = () => Array.from(document.querySelectorAll('.layer')).map(el => el.getAttribute('data-shown'))
+    const click = (selector: string) => { document.querySelector<HTMLElement>(selector).click() }
+    beforeEach(() => { window.localStorage.clear() })
+
+    it('starts as tables, with cards for layers with too many fields', () => {
+      open({ layers: [layer(5), layer(14), layer(15)] })
+      expect(shown()).toEqual(['table', 'table', 'cards'])
+      expect(Array.from(document.querySelectorAll('.layer')).map(el => el.classList.contains('is-wide'))).toEqual([false, true, true])
+    })
+
+    it('switches one layer, or all of them', () => {
+      open({ layers: [layer(5), layer(5)] })
+      click('[data-layer-view="cards"]')
+      expect(shown()).toEqual(['cards', 'table'])
+      click('button[data-view="cards"]')
+      expect(shown()).toEqual(['cards', 'cards'])
+      click('button[data-view="auto"]')
+      expect(shown()).toEqual(['table', 'table'])
+    })
+
+    it("uses the app's defaults, then the reader's remembered choice", () => {
+      const patch: Partial<ReportData> = { layers: [layer(5)], view: 'cards', cardColumns: 2, storageKey: 'k' }
+      open(patch)
+      expect(shown()).toEqual(['cards'])
+      expect(document.querySelector('.page').getAttribute('data-columns')).toBe('2')
+      click('button[data-view="table"]')
+      click('button[data-columns="4"]')
+      open(patch)
+      expect(shown()).toEqual(['table'])
+      expect(document.querySelector('.page').getAttribute('data-columns')).toBe('4')
+    })
+
+    it('wraps headings at underscores, keeps numbers whole and does not repeat a card title', () => {
+      const html = buildReportHtml(base({ layers: [layer(3)] }))
+      expect(html).toContain('<th>FIELD_<wbr>1</th>')
+      expect(html).toContain('<td class="num">1,000.5</td>')
+      expect(html).toContain('<h3>First</h3>')
+      expect(html).not.toContain('<dt>FIELD_<wbr>0:</dt>')
+    })
   })
 
   it('includes the map only as an image data URL', () => {

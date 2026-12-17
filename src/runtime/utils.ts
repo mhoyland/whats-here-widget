@@ -256,11 +256,10 @@ export const escapeHtml = (text: string | number | null | undefined): string => 
 const cleanCell = (text: string) => String(text ?? '').replace(/[\t\r\n]+/g, ' ').trim()
 
 /**
- * One layer's features as a table: a column per attribute label (in first-seen order, as features can
+ * One layer's features as rows: a column per attribute label (in first-seen order, as features can
  * leave out empty values), or a single description column when there are no attributes.
- * Returns tab-separated text for spreadsheets and an HTML table for email.
  */
-export const layerTable = (layer: LayerResult): { text: string, html: string } => {
+export const layerRows = (layer: LayerResult): { header: string[], rows: string[][], hasAttributes: boolean } => {
   const columns: string[] = []
   layer.features.forEach(feature => {
     feature.attributes.forEach(attr => {
@@ -271,7 +270,12 @@ export const layerTable = (layer: LayerResult): { text: string, html: string } =
   const rows = layer.features.map(feature => columns.length
     ? columns.map(label => cleanCell(feature.attributes.find(attr => attr.label === label)?.value ?? ''))
     : [cleanCell(feature.description)])
+  return { header, rows, hasAttributes: columns.length > 0 }
+}
 
+/** One layer's features as tab-separated text for spreadsheets and an HTML table for email. */
+export const layerTable = (layer: LayerResult): { text: string, html: string } => {
+  const { header, rows } = layerRows(layer)
   const text = [header.map(cleanCell), ...rows].map(row => row.join('\t')).join('\n')
   const html = '<table><thead><tr>' + header.map(h => `<th>${escapeHtml(h)}</th>`).join('') + '</tr></thead><tbody>' +
     rows.map(row => '<tr>' + row.map(cell => `<td>${escapeHtml(cell)}</td>`).join('') + '</tr>').join('') +

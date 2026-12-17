@@ -121,7 +121,16 @@ export interface Config {
   showReport?: boolean
   /** The small heading at the top of the report, e.g. a company or app name. Empty uses "What's Here report". */
   reportHeading?: string
+  /** How the report first shows each layer: tables where the fields fit, else cards (auto, the default), or always one. */
+  reportView?: ReportView
+  /** Heading: value pairs side by side in a report card: 2, 3 (default) or 4. */
+  reportCardColumns?: number
 }
+
+export type ReportView = 'auto' | 'table' | 'cards'
+export const REPORT_VIEWS: ReportView[] = ['auto', 'table', 'cards']
+export const REPORT_CARD_COLUMNS = [2, 3, 4]
+export const DEFAULT_REPORT_CARD_COLUMNS = 3
 
 export type IMConfig = ImmutableObject<Config>
 

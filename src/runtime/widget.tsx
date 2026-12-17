@@ -34,8 +34,8 @@ import { type AreaFailure, buildSearchArea, prepareArea } from './area'
 import { resolveAreaLayer, resolveProfileTargets } from './profiles'
 import { buildLayerDataSet } from './actions'
 import CustomisePanel from './customise-panel'
-import { buildReportHtml, escapeHtml } from './report'
-import { captureMap } from './report-map'
+import { buildReportHtml } from './report'
+import { type CaptureProgress, captureMap } from './report-map'
 import {
   type FeatureResult, type LayerResult, clampNumber, countTotal, pickProfile, resolveWhere, formatBuffer, formatLatLon, layerCountText, layerTable, summaryText
 } from './utils'
@@ -44,6 +44,8 @@ import defaultMessages from './translations/default'
 
 type Status = 'idle' | 'finding-area' | 'searching' | 'done'
 type Source = 'map' | 'context-menu'
+/** A report being made (percent done), or one that is ready but could not open by itself. */
+type ReportState = { text: string, percent: number } | { html: string }
 
 interface SearchLocation {
   /** The clicked point, or the centre of a drawn polygon. */
@@ -86,6 +88,8 @@ const AREA_FAILURE_KEYS: Record<AreaFailure, string> = {
 
 // The last profile each user picked, per widget, on this device. Storage may be unavailable (private mode).
 const profileStorageKey = (widgetId: string) => `whats-here:${widgetId}:profile`
+/** The report page keeps its view and card columns here. */
+const reportStorageKey = (widgetId: string) => `whats-here:${widgetId}:report`
 const readStoredProfile = (widgetId: string): string | null => {
   try {
     return window.localStorage.getItem(profileStorageKey(widgetId))
@@ -270,7 +274,10 @@ const Widget = (props: AllWidgetProps<IMConfig>) => {
   // The options under the bar start open, so first-time users see them, and close once a search starts.
   const [optionsOpen, setOptionsOpen] = React.useState(true)
 
+  const [report, setReport] = React.useState<ReportState | null>(null)
+
   const runRef = React.useRef(0)
+  const reportRunRef = React.useRef(0)
   const graphicsLayerRef = React.useRef<GraphicsLayer>(null)
   const hoverLayerRef = React.useRef<GraphicsLayer>(null)
   const hadMapControlRef = React.useRef(false)
@@ -785,26 +792,75 @@ const Widget = (props: AllWidgetProps<IMConfig>) => {
   const showReport = config?.showReport !== false
   const reportHeading = config?.reportHeading?.trim() || translate('whReportTitle')
 
-  /** Opens a printable report in a new tab: header, map, the area's attributes, then a table per layer. */
+  // A new search, clearing the results or closing the widget abandons the report being made.
+  React.useEffect(() => () => {
+    reportRunRef.current++
+    setReport(null)
+  }, [location, results, view])
+
+  /** Shows a finished report in a new tab. False when the browser blocks it. */
+  const showReportPage = (html: string): boolean => {
+    const win = window.open('', '_blank')
+    if (!win) return false
+    win.document.open()
+    win.document.write(html)
+    win.document.close()
+    return true
+  }
+
+  const showCaptureProgress = (progress: CaptureProgress) => {
+    if (progress.step === 'framing') {
+      setReport({ text: translate('whReportFraming'), percent: 5 })
+    } else if (progress.step === 'drawing') {
+      const { drawn, total } = progress
+      setReport({ text: translate('whReportDrawing', { drawn, total }), percent: 10 + (total ? Math.round(60 * drawn / total) : 0) })
+    } else {
+      setReport({ text: translate('whReportPicture'), percent: 75 })
+    }
+  }
+
+  /**
+   * Makes a printable report (header, map, the area's attributes, then a table per layer) and opens it in a new tab.
+   * The tab opens last: opening it first would hide the map, and browsers stop drawing hidden tabs.
+   */
   const openReport = async () => {
     if (!location || !view) return
-    // Open the tab now, while the click still counts as a user action, so pop-up blockers allow it.
-    const win = window.open('', '_blank')
-    if (!win) {
-      flash(translate('whReportBlocked'), false)
-      return
+    const run = ++reportRunRef.current
+    try {
+      const html = await makeReport(run)
+      if (html === null || run !== reportRunRef.current) return
+      // Browsers only allow a new tab for a few seconds after a click. Past that, offer a button instead.
+      const canOpen = (navigator as any).userActivation?.isActive !== false
+      setReport(canOpen && showReportPage(html) ? null : { html })
+    } catch (err) {
+      if (run !== reportRunRef.current) return
+      console.error("What's Here: could not create the report.", err)
+      setReport(null)
+      flash(translate('whReportFailed'), false)
     }
-    win.document.write(`<!doctype html><meta charset="utf-8"><title>${escapeHtml(reportHeading)}</title>` +
-      `<p style="font:14px system-ui,sans-serif;padding:24px">${escapeHtml(translate('whReportPreparing'))}</p>`)
+  }
 
+  const openReadyReport = () => {
+    if (!report || !('html' in report)) return
+    if (showReportPage(report.html)) setReport(null)
+    else flash(translate('whReportBlocked'), false)
+  }
+
+  /** The report's HTML, or null if it was abandoned on the way. */
+  const makeReport = async (run: number): Promise<string | null> => {
     const state = getAppStore().getState()
     const user: any = state.user
     const coord = formatLatLon(location.latitude, location.longitude, COORD_DECIMALS)
     const area = location.area
-    const mapImage = await captureMap(view, area?.polygon ?? location.point)
-    if (win.closed) return
+    const mapImage = await captureMap(view, area?.polygon ?? location.point, progress => {
+      if (run === reportRunRef.current) showCaptureProgress(progress)
+    })
+    if (run !== reportRunRef.current) return null
+    setReport({ text: translate('whReportTables'), percent: 90 })
+    // Building the page blocks the browser, so let the step show first.
+    await new Promise(resolve => { window.setTimeout(resolve, 50) })
 
-    const html = buildReportHtml({
+    return buildReportHtml({
       title: area?.name ?? coord,
       subtitle: locationSubtitle(location),
       meta: [
@@ -820,6 +876,9 @@ const Widget = (props: AllWidgetProps<IMConfig>) => {
       footer: [state.appInfo?.name, translate('whReportFooter', { layers: results.map(layer => layer.title).join(', ') })]
         .filter(Boolean).join(' · '),
       lang: document.documentElement.lang,
+      view: config?.reportView,
+      cardColumns: config?.reportCardColumns,
+      storageKey: reportStorageKey(props.id),
       strings: {
         reportTitle: reportHeading,
         print: translate('whReportPrint'),
@@ -830,12 +889,16 @@ const Widget = (props: AllWidgetProps<IMConfig>) => {
         layersWithErrors: translate('whReportLayersWithErrors'),
         noFeaturesIn: translate('whReportNoFeaturesIn'),
         errorsIn: translate('whReportErrorsIn'),
-        limitNote: (shown, total) => translate('whReportLimit', { shown, total })
+        limitNote: (shown, total) => translate('whReportLimit', { shown, total }),
+        view: translate('whReportView'),
+        viewAuto: translate('whReportViewAuto'),
+        viewTable: translate('whReportViewTable'),
+        viewCards: translate('whReportViewCards'),
+        cardColumns: translate('whReportCardColumns'),
+        viewFor: layer => translate('whReportViewFor', { layer }),
+        tooWide: count => translate('whReportTooWide', { count })
       }
     })
-    win.document.open()
-    win.document.write(html)
-    win.document.close()
   }
 
   const copySummary = async () => {
@@ -1210,7 +1273,7 @@ const Widget = (props: AllWidgetProps<IMConfig>) => {
           </div>
           <span className='wh-area-actions'>
             {showReport && (
-              <Button size='sm' type='tertiary' icon disabled={isBusy}
+              <Button size='sm' type='tertiary' icon disabled={isBusy || (!!report && 'percent' in report)}
                 title={translate('whOpenReport')} aria-label={translate('whOpenReport')}
                 onClick={() => { void openReport() }}>
                 <DocumentOutlined size={14} />
@@ -1240,6 +1303,28 @@ const Widget = (props: AllWidgetProps<IMConfig>) => {
           {areaResult.features.length === 1
             ? renderAttributes(areaResult.features[0], `wh-area-attrs-${props.id}`)
             : <ul className='wh-features'>{areaResult.features.map(feature => renderFeature(areaResult, feature))}</ul>}
+        </div>
+      )}
+
+      {report && 'percent' in report && (
+        <div className='wh-report'>
+          <span className='wh-status-text'>
+            <strong role='status' aria-live='polite'>{report.text}</strong>
+            <span className='wh-status-sub'>{translate('whReportKeepOpen')}</span>
+          </span>
+          <div className='wh-report-bar' role='progressbar' aria-label={translate('whReportProgress')}
+            aria-valuemin={0} aria-valuemax={100} aria-valuenow={report.percent} aria-valuetext={report.text}>
+            <span style={{ width: `${report.percent}%` }} />
+          </div>
+        </div>
+      )}
+      {report && 'html' in report && (
+        <div className='wh-status'>
+          <CheckOutlined size={14} />
+          <span className='wh-status-text' role='status' aria-live='polite'><strong>{translate('whReportReady')}</strong></span>
+          <Button size='sm' type='primary' aria-label={translate('whOpenReport')} onClick={openReadyReport}>
+            {translate('whReportOpenReady')}
+          </Button>
         </div>
       )}
 
